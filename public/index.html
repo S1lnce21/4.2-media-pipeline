@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Media Pipeline</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <h1>Загрузка изображений</h1>
+
+  <form id="upload-form">
+    <label>Файл
+      <input type="file" name="image" accept="image/*" required />
+    </label>
+    <label>Водяной знак (до 30 символов)
+      <input type="text" name="watermark" maxlength="30" placeholder="например, © MySite" />
+    </label>
+    <label>Качество WebP: <span id="q-val">80</span>
+      <input type="range" name="quality" min="30" max="95" value="80" id="quality" />
+    </label>
+    <button type="submit">Загрузить</button>
+    <div id="error"></div>
+    <div id="status"></div>
+  </form>
+
+  <div id="gallery" class="gallery"></div>
+
+  <script>
+    const form = document.getElementById('upload-form');
+    const errorBox = document.getElementById('error');
+    const statusBox = document.getElementById('status');
+    const gallery = document.getElementById('gallery');
+    const quality = document.getElementById('quality');
+    const qVal = document.getElementById('q-val');
+
+    quality.addEventListener('input', () => { qVal.textContent = quality.value; });
+
+    function fmtBytes(n) {
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+      return (n / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    function card(item) {
+      const div = document.createElement('div');
+      div.className = 'card';
+      div.innerHTML = `
+        <img src="${item.thumbUrl}" alt="${item.originalFormat}" />
+        <div class="meta"><b>${item.originalFormat.toUpperCase()}</b> · ${item.width}×${item.height}</div>
+        <div class="meta">${fmtBytes(item.inputSize)} → ${fmtBytes(item.outputSize)} (<b>−${item.savedPercent}%</b>)</div>
+        ${item.watermark ? `<div class="meta">WM: ${item.watermark}</div>` : ''}
+        <div class="row">
+          <a href="${item.fullUrl}" target="_blank" rel="noopener">Открыть full</a>
+          <button class="del" data-id="${item.id}">Удалить</button>
+        </div>
+      `;
+      div.querySelector('.del').addEventListener('click', async () => {
+        if (!confirm('Удалить изображение?')) return;
+        const r = await fetch(`/api/images/${item.id}`, { method: 'DELETE' });
+        if (r.ok) loadGallery();
+      });
+      return div;
+    }
+
+    async function loadGallery() {
+      gallery.innerHTML = '';
+      const r = await fetch('/api/images');
+      const items = await r.json();
+      items.forEach((item) => gallery.appendChild(card(item)));
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorBox.textContent = '';
+      statusBox.textContent = 'Загрузка...';
+
+      const fd = new FormData(form);
+      try {
+        const r = await fetch('/api/images', { method: 'POST', body: fd });
+        const data = await r.json();
+        if (!r.ok) {
+          errorBox.textContent = data.error || 'Ошибка загрузки';
+          statusBox.textContent = '';
+          return;
+        }
+        statusBox.textContent = 'Готово';
+        form.reset();
+        quality.value = 80;
+        qVal.textContent = '80';
+        loadGallery();
+      } catch (err) {
+        errorBox.textContent = 'Сетевая ошибка: ' + err.message;
+        statusBox.textContent = '';
+      }
+    });
+
+    loadGallery();
+  </script>
+</body>
+</html>
